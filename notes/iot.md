@@ -24,7 +24,7 @@
 | ハブ2の状態で返る項目 | `deviceId`・`deviceType`・`hubDeviceId`・`temperature`（温度）・`humidity`（湿度）・`lightLevel`（明るさ）・`version` |
 | Webhook で届く項目 | `deviceType`・`deviceMac`・`temperature`・`humidity`・`lightLevel`・`scale`・`timeOfSample` |
 
-- 💭 推測：この API は SwitchBot のクラウド経由なので、ハブ2がネットにつながっていれば、取る側は別の場所（熊本の家など）でもよいはず。**未確認**＝東京でハブ2を設置したあと、Status を1回呼んで確かめる
+- 💭 推測：この API は SwitchBot のクラウド経由なので、ハブ2がネットにつながっていれば、取る側は別の場所（熊本の家など）でもよいはず。**未確認**＝2026-12-28 に Status は1回取れたが、呼んだ PC の場所を記録していないので、別の場所から取れるかはまだ分からない
 - 家電の操作（赤外線リモコン）は後回し（2026-11-09 決定）。最初は温度・湿度を見るだけ
 - 呼び出す URL（公式の README・2026-12-28 確認）＝一覧 `GET https://api.switch-bot.com/v1.1/devices`、状態 `GET https://api.switch-bot.com/v1.1/devices/{deviceId}/status`
 - ⚠️ `sign` を大文字にするかは、公式のサンプルコードの間で分かれている（2026-12-28 確認。Python・JavaScript の例は大文字にしない／PHP・Go の例は大文字にする）。2026-12-28 の実測では**大文字にしない形で通った**（大文字にした形は試していない）
