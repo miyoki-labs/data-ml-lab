@@ -22,7 +22,7 @@
 | ハブ2に使える操作 | 一覧の取得（List）・状態の取得（Status）・Webhook。**コマンド（操作の送信）は使えない**＝見るだけ（公式の README にある対応表で確認。⚠️ 仕様は更新されうる＝設置して使い始める前に同じ表をもう一度見る） |
 | 使える回数 | 1日あたり 10,000 回まで（個人利用） |
 | 認証 | Open Token ＋ secret の2つ。リクエストのヘッダーに `Authorization`（トークン）・`sign`・`t`・`nonce` を付ける |
-| `sign` の作り方 | `token + t + nonce` を、secret を鍵にして HMAC-SHA256 で署名したもの。`t` は 13 桁のミリ秒の時刻、`nonce` は毎回変える文字列 |
+| `sign` の作り方 | `token + t + nonce` を、secret を鍵にして HMAC-SHA256 で署名し、そのバイト列を Base64 にしたもの。`t` は 13 桁のミリ秒の時刻、`nonce` は毎回変える文字列 |
 | ハブ2の状態で返る項目 | `deviceId`・`deviceType`・`hubDeviceId`・`temperature`（温度）・`humidity`（湿度）・`lightLevel`（明るさ）・`version` |
 | Webhook で届く項目 | `deviceType`・`deviceMac`・`temperature`・`humidity`・`lightLevel`・`scale`・`timeOfSample` |
 
