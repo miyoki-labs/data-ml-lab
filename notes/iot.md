@@ -48,7 +48,7 @@
 
 SQL Server への取り込み（手順2〜4）の前に、まず CSV にためる形にした。
 
-- `collector/room_climate.py` が温度・湿度・明るさを読み、`~/room-climate/room_climate.csv`（リポジトリの外）に1行足す。失敗した回は同じフォルダの `room_climate.log` に区分を残す。設計は `docs/design/room_climate.md`
+- `collector/room_climate.py` が温度・湿度・明るさを読み、`~/room-climate/room_climate.csv`（リポジトリの外）に1行足す。失敗した回は同じフォルダの `room_climate.log` に区分を残す（ログも書けないときは、終了コード 1 だけが残る）。設計は `docs/design/room_climate.md`
 - Windows のタスクスケジューラ `MiyokiRoomClimate` が1時間おきに実行する（ログオン中だけ）。登録した日に手で1回起動して、前回の結果 0・CSV が1行増えることを確かめた
 - **1時間おきの自動実行が続くかは未確認**。起点は 2026-12-29 23:59（このときデータは2行）。24時間後に、起点より後の行が20時間帯以上あるかを数える
 - 止め方（PowerShell）：`Disable-ScheduledTask -TaskName MiyokiRoomClimate`
