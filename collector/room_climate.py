@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import csv
 import hashlib
 import hmac
 import http.client
+import io
 import json
+import os
 import time
 import urllib.error
 import urllib.request
@@ -87,9 +90,8 @@ def get_body(path: str, keys: tuple[str, str], get: HttpGet, sleep: Sleep) -> di
     if status != 200:
         raise Stop(f"HTTP {status}")
     payload = json.loads(raw)
-    code = payload.get("statusCode")
-    if code != 100:
-        raise Stop(f"API statusCode {code if isinstance(code, int) else '不明'}")
+    if payload.get("statusCode") != 100:
+        raise Stop("API が成功以外を返しました")  # 応答の中身はログに写さない
     return payload["body"]
 
 
@@ -108,15 +110,21 @@ def fetch_row(keys: tuple[str, str], get: HttpGet, sleep: Sleep) -> list:
 
 def append_row(out_dir: Path, row: list) -> None:
     path = out_dir / CSV_NAME
+    # 途中で失敗しても半端な行が残らないように、別のファイルに全部書いてから差し替える
+    temp = out_dir / (CSV_NAME + ".tmp")
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
-        is_new = not path.exists() or path.stat().st_size == 0
-        with path.open("a", encoding="utf-8", newline="") as file:
-            writer = csv.writer(file)
-            if is_new:
-                writer.writerow(HEADER)
-            writer.writerow(row)
-    except OSError as error:  # Excel で開いたままだと書けない
+        old = path.read_bytes() if path.exists() else b""
+        added = io.StringIO()
+        writer = csv.writer(added)
+        if not old:
+            writer.writerow(HEADER)
+        writer.writerow(row)
+        temp.write_bytes(old + added.getvalue().encode("utf-8"))
+        os.replace(temp, path)
+    except OSError as error:  # Excel で開いたままだと差し替えられない
+        with contextlib.suppress(OSError):
+            temp.unlink(missing_ok=True)
         raise Stop(f"CSV に書けません ({type(error).__name__})") from None
 
 

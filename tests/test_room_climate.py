@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
+from unittest import mock
 
 from collector import room_climate
 
@@ -101,7 +102,8 @@ class RoomClimateTest(unittest.TestCase):
 
     def test_api_status_code_error_is_not_retried(self):
         api = FakeApi(ok({}, status_code=190))
-        self.assert_failed(api, "statusCode 190")
+        self.assert_failed(api, "API が成功以外")
+        self.assertNotIn("190", self.log_lines()[0].split(" ", 1)[1])
         self.assertEqual(api.calls, 1)
 
     def test_no_hub(self):
@@ -118,6 +120,24 @@ class RoomClimateTest(unittest.TestCase):
         (self.out / room_climate.CSV_NAME).mkdir(parents=True)
         self.assertEqual(self.run_once(FakeApi(*success())), 1)
         self.assertIn("CSV に書けません", self.log_lines()[0])
+
+    def test_failure_while_writing_keeps_old_csv(self):
+        self.assertEqual(self.run_once(FakeApi(*success())), 0)
+        before = self.rows()
+        write_bytes = Path.write_bytes
+
+        def write_half_then_fail(path: Path, data: bytes) -> int:
+            write_bytes(path, data[: len(data) // 2])
+            raise OSError("disk full")
+
+        for target, name, fake in (
+            (Path, "write_bytes", write_half_then_fail),
+            (room_climate.os, "replace", mock.Mock(side_effect=PermissionError())),
+        ):
+            with self.subTest(name), mock.patch.object(target, name, fake):
+                self.assertEqual(self.run_once(FakeApi(*success())), 1)
+                self.assertEqual(self.rows(), before)
+                self.assertEqual(list(self.out.glob("*.tmp")), [])
 
     def test_network_error_is_retried(self):
         api = FakeApi(urllib.error.URLError("offline"), *success())
