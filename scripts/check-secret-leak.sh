@@ -4,6 +4,7 @@
 #           check-secret-leak.sh --selftest   # ダミーのキーを検出できるかの対照
 #   終了コード: 0 漏れ0件（selftest は検出できた）／1 漏れあり（selftest は検出できなかった）／2 検査できない
 set -uo pipefail
+export LC_ALL=C # 文字の扱いを、実行する環境の言語設定で変えない（バイト単位にそろえる）
 
 key_file=/run/secrets/jquants_env
 root=/app
@@ -31,16 +32,21 @@ pattern=$workdir/pattern
 load_key() {
   local count
   count=$(grep -c '^JQUANTS_API_KEY=' "$1" 2>/dev/null) || true
-  if [[ $count != 1 ]]; then echo "キーを1つに特定できない（検査できない）" >&2; exit 2; fi
-  local value
+  # 探す文字列は collector/fetch_one.py の read_key が返すものと同じにする。違うと、実際に使う
+  # キーが漏れていても「0件」になる。read_key（Python）は行の区切りも空白もここより多く扱うので、
+  # 真似はせず、同じになると言えないキーファイルは検査しないで止める。
+  local seen nul value
+  seen=$(grep -oa 'JQUANTS_API_KEY=' "$1" 2>/dev/null | wc -l) || true
+  nul=$(tr -dc '\000' < "$1" | wc -c) || true
+  if [[ $count != 1 ]] || ((seen != 1 || nul != 0)); then echo "キーを1つに特定できない（検査できない）" >&2; exit 2; fi
   value=$(sed -n 's/^JQUANTS_API_KEY=//p' "$1")
-  # collector/fetch_one.py の read_key と同じ整え方（前後の空白、前後の引用符の順に落とす）。
-  # ずれると、実際に使うキーと違う文字列を探して「0件」になる
+  # 前後の空白、前後の引用符の順に落とす（read_key と同じ順）
   value=${value#"${value%%[![:space:]]*}"}
   value=${value%"${value##*[![:space:]]}"}
   while [[ $value == \"* ]]; do value=${value#\"}; done
   while [[ $value == *\" ]]; do value=${value%\"}; done
   if [[ -z ${value//[[:space:]]/} ]]; then echo "キーの値が空（検査できない）" >&2; exit 2; fi
+  if [[ $value == *[![:print:]]* ]]; then echo "キーの値に、半角の文字・記号・空白以外がある（検査できない）" >&2; exit 2; fi
   printf '%s\n' "$value" > "$pattern"
 }
 
