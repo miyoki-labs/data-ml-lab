@@ -32,19 +32,31 @@ load_key() {
   local count
   count=$(grep -c '^JQUANTS_API_KEY=' "$1" 2>/dev/null) || true
   if [[ $count != 1 ]]; then echo "キーを1つに特定できない（検査できない）" >&2; exit 2; fi
-  sed -n 's/^JQUANTS_API_KEY=//p' "$1" | tr -d '"\r' > "$pattern"
-  if [[ -z $(tr -d '[:space:]' < "$pattern") ]]; then echo "キーの値が空（検査できない）" >&2; exit 2; fi
+  local value
+  value=$(sed -n 's/^JQUANTS_API_KEY=//p' "$1")
+  # collector/fetch_one.py の read_key と同じ整え方（前後の空白、前後の引用符の順に落とす）。
+  # ずれると、実際に使うキーと違う文字列を探して「0件」になる
+  value=${value#"${value%%[![:space:]]*}"}
+  value=${value%"${value##*[![:space:]]}"}
+  while [[ $value == \"* ]]; do value=${value#\"}; done
+  while [[ $value == *\" ]]; do value=${value%\"}; done
+  if [[ -z ${value//[[:space:]]/} ]]; then echo "キーの値が空（検査できない）" >&2; exit 2; fi
+  printf '%s\n' "$value" > "$pattern"
 }
 
+# 件数を出力する。grep の終了コードは 0=一致あり／1=一致なし／2以上=失敗。
+# 失敗を捨てると、読めなかったファイルが「0件」に混ざる
 count_in() {
-  grep -rFo -f "$pattern" --exclude-dir=.git -- "$@" 2>/dev/null | wc -l
+  local status=0
+  grep -rFo -f "$pattern" --exclude-dir=.git -- "$@" | wc -l || status=$?
+  if ((status > 1)); then echo "読めないファイルがある（検査できない）" >&2; return 2; fi
 }
 
 if ((selftest)); then
   echo 'JQUANTS_API_KEY=DUMMY-LEAK-CANARY-0001' > "$workdir/key"
   echo 'something printed DUMMY-LEAK-CANARY-0001 by mistake' > "$workdir/log"
   load_key "$workdir/key"
-  found=$(count_in "$workdir/log")
+  found=$(count_in "$workdir/log") || exit 2
   if ((found >= 1)); then echo "対照: ダミーのキーを検出できた（${found}件）"; exit 0; fi
   echo "対照: ダミーのキーを検出できなかった" >&2
   exit 1
@@ -56,9 +68,9 @@ done
 if [[ ! -d $root ]]; then echo "検査する場所が無い: $root" >&2; exit 2; fi
 
 load_key "$key_file"
-in_root=$(count_in "$root")
+in_root=$(count_in "$root") || exit 2
 in_logs=0
-if ((${#logs[@]})); then in_logs=$(count_in "${logs[@]}"); fi
+if ((${#logs[@]})); then in_logs=$(count_in "${logs[@]}") || exit 2; fi
 
 echo "ファイル: ${in_root}件 ／ ログ: ${in_logs}件"
 if ((in_root + in_logs > 0)); then exit 1; fi
