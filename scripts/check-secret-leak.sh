@@ -45,10 +45,11 @@ load_key() {
 }
 
 # 件数を出力する。grep の終了コードは 0=一致あり／1=一致なし／2以上=失敗。
-# 失敗を捨てると、読めなかったファイルが「0件」に混ざる
+# 失敗を捨てると、読めなかったファイルが「0件」に混ざる。
+# -a が無いと、新しい grep はバイナリの中の一致を標準出力に出さない（件数に入らない）
 count_in() {
   local status=0
-  grep -rFo -f "$pattern" --exclude-dir=.git -- "$@" | wc -l || status=$?
+  grep -rFoa -f "$pattern" --exclude-dir=.git -- "$@" | wc -l || status=$?
   if ((status > 1)); then echo "読めないファイルがある（検査できない）" >&2; return 2; fi
 }
 
