@@ -34,22 +34,29 @@ function G {
   $o | ForEach-Object { "$_" }
 }
 
-$Root = $Root -replace '\\', '/'
+# 消す・作る・書くの全部で同じ絶対パスを使う（相対指定のままだと、PowerShell の現在地と [IO.File] の現在地が食い違うことがある）
+$Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root) -replace '\\', '/'
 $marker = "$Root/.git-practice-sandbox"
 
-if (Test-Path -LiteralPath $Root) {
+# 確かめるのが先、消すのは最後
+$exists = Test-Path -LiteralPath $Root
+if ($exists) {
   if (-not $Force) { throw "$Root はもうあります。作り直すなら -Force（中身は消えます）" }
   if (-not (Test-Path -LiteralPath $marker)) { throw "$Root に目印ファイルが無いので消しません（練習場ではない可能性）" }
-  Remove-Item -LiteralPath $Root -Recurse -Force
+  if ((Get-Item -LiteralPath $Root -Force).LinkType) { throw "$Root はリンク（ジャンクションなど）なので消しません。実際のフォルダを -Root に指定してください" }
 }
-New-Item -ItemType Directory -Path $Root -Force | Out-Null
 
-# 別の git リポジトリの中に作ると入れ子になる＝止める
-& git -C $Root rev-parse --is-inside-work-tree *> $null
-if ($LASTEXITCODE -eq 0) {
-  Remove-Item -LiteralPath $Root -Force
-  throw "$Root は別の git リポジトリの中です。リポジトリの外を -Root に指定してください"
-}
+# 別の git リポジトリの中に作ると入れ子になる＝止める（まだ無いときは、いちばん近い実在の親で調べる）
+$probe = $Root
+while ($probe -and -not (Test-Path -LiteralPath $probe)) { $probe = [IO.Path]::GetDirectoryName($probe) }
+if (-not $probe) { throw "$Root の場所が見つかりません" }
+$answer = (& git -C $probe rev-parse --is-inside-work-tree 2>&1 | ForEach-Object { "$_" }) -join ' '
+if ($LASTEXITCODE -eq 0) { throw "$Root は別の git リポジトリの中です。リポジトリの外を -Root に指定してください" }
+# 別の理由の失敗まで「外」とみなすと、そのまま削除へ進んでしまう
+if ($answer -notmatch 'not a git repository \(or any') { throw "$Root がリポジトリの外か確かめられないので止めます: $answer" }
+
+if ($exists) { Remove-Item -LiteralPath $Root -Recurse -Force }
+New-Item -ItemType Directory -Path $Root -Force | Out-Null
 [IO.File]::WriteAllText($marker, "git practice sandbox`n")
 $hooks = "$Root/.nohooks"
 New-Item -ItemType Directory -Path $hooks | Out-Null
