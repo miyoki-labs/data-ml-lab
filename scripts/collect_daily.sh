@@ -30,6 +30,46 @@ run_sql() {
   printf '%s' "$output"
 }
 
+# prices_raw の列の順。BULK INSERT は列の位置で入れるので、取り込む前に必ずこの順へ並べ直す
+raw_columns=Date,Code,O,H,L,C,UL,LL,Vo,Va,AdjFactor,AdjO,AdjH,AdjL,AdjC,AdjVo,MktCap,ExRT
+# prices へ移す列。1つでも欠けたら取り込まない（ほかの列は、取得元で増えても減っても止めない）
+needed_columns=Date,Code,O,H,L,C,Vo
+
+arrange_csv() {
+  awk -F, -v raw="$raw_columns" -v needed="$needed_columns" '
+    { sub(/\r$/, "") }
+    # 引用符つきの値は、カンマで分けると列がずれるので受け付けない
+    /"/ { exit 4 }
+    NR == 1 {
+      width = NF
+      for (i = 1; i <= NF; i++) {
+        if ($i in position) exit 4
+        position[$i] = i
+      }
+      count = split(needed, names, ",")
+      for (i = 1; i <= count; i++) {
+        if (!(names[i] in position)) exit 4
+        is_needed[names[i]] = 1
+      }
+      count = split(raw, names, ",")
+      print raw
+      next
+    }
+    NF != width { exit 4 }
+    {
+      line = ""
+      for (i = 1; i <= count; i++) {
+        # 使わない列は空で渡す（値が prices_raw の列の幅を超えても、取り込みを失敗させないため）
+        value = (names[i] in is_needed) ? $(position[names[i]]) : ""
+        line = line (i > 1 ? "," : "") value
+      }
+      print line
+    }
+    # 空のファイルは見出しも無いので、0件の成功にしない
+    END { if (NR == 0) exit 4 }
+  ' "$1" > "$2"
+}
+
 is_running=$(docker inspect -f '{{.State.Running}}' mssql 2>/dev/null || true)
 if [[ $is_running != true ]]; then
   docker start mssql >/dev/null 2>&1 || true
@@ -110,13 +150,12 @@ for code in "${codes[@]}"; do
 
   fetched=$(($(wc -l < "$csv") - 1))
   load_status=0
-  # BULK INSERT は列の位置で入れるので、見出しが想定と違えば取り込まない（値が別の列に静かに入るのを防ぐ）
-  header=$(head -n 1 "$csv")
-  if [[ ${header%$'\r'} != "Date,Code,O,H,L,C,UL,LL,Vo,Va,AdjFactor,AdjO,AdjH,AdjL,AdjC,AdjVo,MktCap,ExRT" ]]; then
-    load_status=4
-  else
-    docker cp "$csv" "mssql:/tmp/bars_${code}.csv" >/dev/null 2>&1 || load_status=$?
+  arranged="data/.load_${code}.csv"
+  arrange_csv "$csv" "$arranged" 2>/dev/null || load_status=$?
+  if ((load_status == 0)); then
+    docker cp "$arranged" "mssql:/tmp/bars_${code}.csv" >/dev/null 2>&1 || load_status=$?
   fi
+  rm -f "$arranged"
   if ((load_status == 0)); then
     load_query="TRUNCATE TABLE prices_raw; BULK INSERT prices_raw FROM '/tmp/bars_${code}.csv' WITH (FIRSTROW = 2, FIELDTERMINATOR = ',', ROWTERMINATOR = '0x0a'); INSERT INTO prices (code, trade_date, open_price, high_price, low_price, close_price, volume) SELECT r.Code, CAST(r.[Date] AS DATE), CAST(r.O AS DECIMAL(12,2)), CAST(r.H AS DECIMAL(12,2)), CAST(r.L AS DECIMAL(12,2)), CAST(r.C AS DECIMAL(12,2)), CAST(CAST(r.Vo AS DECIMAL(20,2)) AS BIGINT) FROM prices_raw r WHERE NOT EXISTS (SELECT 1 FROM prices p WHERE p.code = r.Code AND p.trade_date = CAST(r.[Date] AS DATE)); SELECT @@ROWCOUNT;"
     inserted=$(run_sql "$load_query" 2>/dev/null) || load_status=$?
