@@ -19,7 +19,7 @@ Phase1 の ETL（集める → しまう）を、毎日1回自動で回す。手
  → ② collector/codes.txt を読む（空行と # の行は無視）／有効な銘柄が0件なら終了（exit 2）
  → ③ 銘柄ごとに繰り返す（2銘柄目からは前の取得から15秒あける＝1分に5回の回数制限）
       a. 取得：fetch_one <code> --save data/bars_<code>.csv  … 失敗したら FAILED stage=fetch を出して次の銘柄へ
-      b. 取り込み：docker cp → TRUNCATE prices_raw → BULK INSERT → INSERT INTO prices ... WHERE NOT EXISTS
+      b. 取り込み：CSV の列を prices_raw の順に並べ直す → docker cp → TRUNCATE prices_raw → BULK INSERT → INSERT INTO prices ... WHERE NOT EXISTS
          … 失敗したら FAILED stage=load を出して次の銘柄へ
       c. 成功：<code> fetched=<件数> inserted=<件数>
  → ④ total rows=<prices の行数>
@@ -34,6 +34,7 @@ Phase1 の ETL（集める → しまう）を、毎日1回自動で回す。手
 | 表が無ければ作る | `IF OBJECT_ID('prices') IS NULL CREATE TABLE ...`（`prices_raw` も同じ） |
 | 取得 | 既存の `collector/fetch_one.py --save`（PR #23）を `docker compose run --rm app` で動かす |
 | 取り込み | 受け皿 `prices_raw` に CSV を全部文字で入れ、`prices` には「まだ無い（銘柄・日付）」だけを型をそろえて移す＝何回動かしても二重に入らない |
+| 列の変化への備え | `prices` へ移す7列（Date・Code・O・H・L・C・Vo）を見出しの名前で探す。欠けていれば取り込まず `FAILED stage=load exit=4`。ほかの列は増えても減っても止めない（無い列は空で入る）。2026-12-28 に取得元の応答から MktCap が無くなり、18列の完全一致を求めていた取り込みが3日続けて止まったため |
 | 記録 | 下の「出してよい行」だけを標準出力とログに出す。子プロセス（docker・fetch_one・sqlcmd）の出力は、そのまま流さない |
 
 ### 出してよい行（これ以外は出さない）
@@ -92,4 +93,5 @@ erDiagram
 - AC6 起動待ち：偽物の docker が `SELECT 1` に一度も成功しない → 待ちの上限で `mssql not ready`、終了コード 3。`SELECT 1` を試した回数が「上限 ÷ 間隔」を超えない
 - AC7 間隔：2銘柄のとき、銘柄の間で `sleep` を `COLLECT_INTERVAL` の秒数で1回だけ呼ぶ（偽物の `sleep` で回数と秒数を記録して確かめる）
 - AC8 出してよい行だけ：AC2〜AC6 の標準出力とログの全行が、§3 の「出してよい行」（ログは先頭に時刻）のどれかの形に一致する。偽物の docker が出す、株価に見立てた文字列（例 `PRICE-123.4`）が1つも出ない
+- AC10 列の変化：使わない列が無い・知らない列がある・並びが違う CSV でも、`prices_raw` の順に直して取り込みへ渡す。使う7列のどれかが無い・行の列数が見出しと違う・引用符つきの値がある・同じ列名が2つある CSV は、取り込みへ渡さず `exit=4`
 - AC9 実機（人が行う）：1回目で `inserted` が今の `prices` に無い件数、続けて2回目で `inserted=0` かつ `total rows` が変わらない

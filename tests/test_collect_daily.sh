@@ -53,13 +53,16 @@ case "$1" in
     if [[ $query == *'COUNT(*)'* ]]; then printf '2\n'; else printf '1\n'; fi
     ;;
   cp)
+    cp "$2" "$(dirname "$FAKE_DOCKER_LOG")/loaded.csv"
     ;;
   compose)
     if [[ ${FAKE_FETCH_FAIL_CODE:-} == 25590 && $* == *'25590'* ]]; then exit 7; fi
     save_path=${*: -1}
     mkdir -p "$(dirname "$save_path")"
-    if [[ ${FAKE_BAD_HEADER:-0} == 1 ]]; then
-      printf 'Date,Code,Vo,O,H,L,C\n' > "$save_path"
+    if [[ ${FAKE_CSV:-} == EMPTY ]]; then
+      : > "$save_path"
+    elif [[ -n ${FAKE_CSV:-} ]]; then
+      printf '%s\n' "$FAKE_CSV" > "$save_path"
     else
       printf 'Date,Code,O,H,L,C,UL,LL,Vo,Va,AdjFactor,AdjO,AdjH,AdjL,AdjC,AdjVo,MktCap,ExRT\n' > "$save_path"
     fi
@@ -110,12 +113,47 @@ assert_contains "$test_root/fetch_fail.out" '^12340 fetched=0 inserted=1$'
 export FAKE_LOAD_FAIL=1
 run_case load_fail $'25590\n12340' 1
 unset FAKE_LOAD_FAIL
-export FAKE_BAD_HEADER=1
-run_case bad_header $'25590' 1
-unset FAKE_BAD_HEADER
-assert_contains "$test_root/bad_header.out" '^25590 FAILED stage=load exit=4$'
 assert_contains "$test_root/load_fail.out" '^25590 FAILED stage=load exit=8$'
 assert_contains "$test_root/load_fail.out" '^12340 FAILED stage=load exit=8$'
+
+raw_header=Date,Code,O,H,L,C,UL,LL,Vo,Va,AdjFactor,AdjO,AdjH,AdjL,AdjC,AdjVo,MktCap,ExRT
+
+# 列の増減と並び替え：prices_raw の順に直してから渡す（無い列は空・知らない列は捨てる）
+accept_csv() {
+  local name=$1 csv=$2 expected_row=$3
+  rm -f "$test_root/loaded.csv"
+  export FAKE_CSV=$csv
+  run_case "$name" $'25590' 0
+  unset FAKE_CSV
+  assert_contains "$test_root/$name.out" '^25590 fetched=1 inserted=1$'
+  [[ $(<"$test_root/loaded.csv") == "$raw_header"$'\n'"$expected_row" ]]
+  [[ ! -e $test_root/data/.load_25590.csv ]]
+}
+accept_csv same_columns "$raw_header"$'\n2026-01-05,25590,1,2,3,4,0,0,5,6,1,7,8,9,10,11,12,x' '2026-01-05,25590,1,2,3,4,0,0,5,6,1,7,8,9,10,11,12,x'
+accept_csv no_mktcap $'Date,Code,O,H,L,C,UL,LL,Vo,Va,AdjFactor,AdjO,AdjH,AdjL,AdjC,AdjVo,ExRT\n2026-01-05,25590,1,2,3,4,0,0,5,6,1,7,8,9,10,11,x' '2026-01-05,25590,1,2,3,4,0,0,5,6,1,7,8,9,10,11,,x'
+accept_csv moved_and_new $'Date,Code,Vo,New,O,H,L,C\r\n2026-01-05,25590,5,z,1,2,3,4\r' '2026-01-05,25590,1,2,3,4,,,5,,,,,,,,,'
+
+# 値が別の列に入りうる形は、取り込みへ渡さずに止める
+reject_csv() {
+  local name=$1 csv=$2
+  rm -f "$test_root/loaded.csv"
+  export FAKE_CSV=$csv
+  run_case "$name" $'25590' 1
+  unset FAKE_CSV
+  assert_contains "$test_root/$name.out" '^25590 FAILED stage=load exit=4$'
+  [[ ! -e $test_root/loaded.csv ]]
+  [[ ! -e $test_root/data/.load_25590.csv ]]
+}
+for column in Date Code O H L C Vo; do
+  header=",Date,Code,O,H,L,C,Vo,"
+  header=${header/,$column,/,Renamed,}
+  header=${header#,}
+  reject_csv "without_$column" "${header%,}"$'\n1,2,3,4,5,6,7'
+done
+reject_csv empty_file EMPTY
+reject_csv short_row $'Date,Code,O,H,L,C,Vo\n2026-01-05,25590,1,2,3,4'
+reject_csv quoted_value $'Date,Code,O,H,L,C,Vo\n2026-01-05,25590,"1,2",3,4,5'
+reject_csv same_name_twice $'Date,Code,O,H,L,C,Vo,O\n2026-01-05,25590,1,2,3,4,5,6'
 
 run_case invalid_line $'BAD!\n25590' 1
 assert_contains "$test_root/invalid_line.out" '^invalid line in collector/codes.txt$'
