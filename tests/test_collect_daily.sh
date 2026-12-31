@@ -118,7 +118,7 @@ assert_contains "$test_root/load_fail.out" '^12340 FAILED stage=load exit=8$'
 
 raw_header=Date,Code,O,H,L,C,UL,LL,Vo,Va,AdjFactor,AdjO,AdjH,AdjL,AdjC,AdjVo,MktCap,ExRT
 
-# 列の増減と並び替え：prices_raw の順に直してから渡す（無い列は空・知らない列は捨てる）
+# 列の増減と並び替え：prices_raw の順に直してから渡す（使わない列は空・知らない列は捨てる）
 accept_csv() {
   local name=$1 csv=$2 expected_row=$3
   rm -f "$test_root/loaded.csv"
@@ -129,9 +129,12 @@ accept_csv() {
   [[ $(<"$test_root/loaded.csv") == "$raw_header"$'\n'"$expected_row" ]]
   [[ ! -e $test_root/data/.load_25590.csv ]]
 }
-accept_csv same_columns "$raw_header"$'\n2026-01-05,25590,1,2,3,4,0,0,5,6,1,7,8,9,10,11,12,x' '2026-01-05,25590,1,2,3,4,0,0,5,6,1,7,8,9,10,11,12,x'
-accept_csv no_mktcap $'Date,Code,O,H,L,C,UL,LL,Vo,Va,AdjFactor,AdjO,AdjH,AdjL,AdjC,AdjVo,ExRT\n2026-01-05,25590,1,2,3,4,0,0,5,6,1,7,8,9,10,11,x' '2026-01-05,25590,1,2,3,4,0,0,5,6,1,7,8,9,10,11,,x'
+accept_csv same_columns "$raw_header"$'\n2026-01-05,25590,1,2,3,4,0,0,5,6,1,7,8,9,10,11,12,x' '2026-01-05,25590,1,2,3,4,,,5,,,,,,,,,'
+accept_csv no_mktcap $'Date,Code,O,H,L,C,UL,LL,Vo,Va,AdjFactor,AdjO,AdjH,AdjL,AdjC,AdjVo,ExRT\n2026-01-05,25590,1,2,3,4,0,0,5,6,1,7,8,9,10,11,x' '2026-01-05,25590,1,2,3,4,,,5,,,,,,,,,'
 accept_csv moved_and_new $'Date,Code,Vo,New,O,H,L,C\r\n2026-01-05,25590,5,z,1,2,3,4\r' '2026-01-05,25590,1,2,3,4,,,5,,,,,,,,,'
+
+# prices_raw の列の幅（30文字）を超える値が使わない列に来ても、取り込みへ渡さない
+accept_csv long_unused $'Date,Code,O,H,L,C,Vo,MktCap\n2026-01-05,25590,1,2,3,4,5,'"$(printf '9%.0s' {1..60})" '2026-01-05,25590,1,2,3,4,,,5,,,,,,,,,'
 
 # 値が別の列に入りうる形は、取り込みへ渡さずに止める
 reject_csv() {

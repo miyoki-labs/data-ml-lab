@@ -47,7 +47,10 @@ arrange_csv() {
         position[$i] = i
       }
       count = split(needed, names, ",")
-      for (i = 1; i <= count; i++) if (!(names[i] in position)) exit 4
+      for (i = 1; i <= count; i++) {
+        if (!(names[i] in position)) exit 4
+        is_needed[names[i]] = 1
+      }
       count = split(raw, names, ",")
       print raw
       next
@@ -56,7 +59,8 @@ arrange_csv() {
     {
       line = ""
       for (i = 1; i <= count; i++) {
-        value = (names[i] in position) ? $(position[names[i]]) : ""
+        # 使わない列は空で渡す（値が prices_raw の列の幅を超えても、取り込みを失敗させないため）
+        value = (names[i] in is_needed) ? $(position[names[i]]) : ""
         line = line (i > 1 ? "," : "") value
       }
       print line
